@@ -138,6 +138,7 @@ KSU_PACKAGE_NAME ?= me.weishu.kernelsu
 else
 KSU_PACKAGE_NAME ?= me.weishu.kernelsu.pr
 endif
+# Manager signing certificate (local key): size and SHA-256
 KSU_EXPECTED_SIZE ?= 0x2ec
 KSU_EXPECTED_HASH ?= 05c83203a795c9af0d0dbed3ec4f9b717967a05ef8d496e049804b7f32194dae
 
