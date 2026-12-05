@@ -72,6 +72,16 @@ ccflags-y += -DCONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=1
 endif
 endif
 
+# Samsung build: strip SCS and CFI for Samsung kernels that have these disabled.
+# Usage: make KSU_SAMSUNG=1 CONFIG_KSU=m
+ifdef KSU_SAMSUNG
+KBUILD_CFLAGS := $(filter-out -fshadow-call-stack,$(KBUILD_CFLAGS))
+KBUILD_CFLAGS := $(filter-out -fsanitize=kcfi,$(KBUILD_CFLAGS))
+KBUILD_CFLAGS := $(filter-out -fsanitize-cfi-cross-dso,$(KBUILD_CFLAGS))
+ccflags-y += -UCONFIG_SHADOW_CALL_STACK -UCONFIG_CFI_CLANG
+$(info -- KernelSU: Samsung build — SCS/CFI stripped)
+endif
+
 ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
 ccflags-y += -I$(objtree)/security/selinux -include $(srctree)/include/uapi/asm-generic/errno.h
 
