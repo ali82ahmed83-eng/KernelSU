@@ -1,0 +1,66 @@
+name: Build Samsung LKM (no SCS/CFI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kmi:
+        description: 'KMI version'
+        required: true
+        default: 'android15-6.6'
+        type: choice
+        options:
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+      ddk_release:
+        description: 'DDK release version'
+        required: false
+        default: '20260828'
+        type: string
+
+jobs:
+  build-samsung-ko:
+    name: Build Samsung kernelsu.ko (${{ inputs.kmi }})
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      options: --privileged
+
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v7
+
+    - name: Build Samsung kernelsu.ko
+      run: |
+        git config --global --add safe.directory /__w/KernelSU/KernelSU
+
+        cd kernel
+
+        echo "=== Building Samsung kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
+        echo "=== SCS=off  CFI=off  (matches Samsung kernel config) ==="
+
+        CONFIG_KSU=m CC=clang make KSU_SAMSUNG=1
+
+        echo "=== Build completed ==="
+
+        OUT_DIR=/github/workspace/out/aarch64
+        mkdir -p $OUT_DIR
+
+        OUTPUT_NAME="samsung-${{ inputs.kmi }}_kernelsu.ko"
+        cp kernelsu.ko "$OUT_DIR/$OUTPUT_NAME"
+
+        echo "Copied to: $OUT_DIR/$OUTPUT_NAME"
+        ls -la "$OUT_DIR/$OUTPUT_NAME"
+        echo "Size: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
+        llvm-strip -d "$OUT_DIR/$OUTPUT_NAME"
+        echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
+
+        echo "=== Verify SCS/CFI flags are absent ==="
+        readelf -p .comment "$OUT_DIR/$OUTPUT_NAME" 2>/dev/null || true
+        readelf -n "$OUT_DIR/$OUTPUT_NAME" 2>/dev/null | head -20 || true
+
+    - name: Upload Samsung kernelsu.ko
+      uses: actions/upload-artifact@v7
+      with:
+        name: samsung-${{ inputs.kmi }}-lkm
+        path: /github/workspace/out/aarch64/samsung-${{ inputs.kmi }}_kernelsu.ko
