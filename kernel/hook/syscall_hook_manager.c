@@ -95,6 +95,14 @@ static struct kretprobe *syscall_unregfunc_rp = NULL;
 // sys_enter handler: redirect hooked syscalls to the dispatcher
 static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 {
+#if defined(__aarch64__)
+	// Prevent clang from recomputing regs via task_pt_regs(current).
+	// DDK builds with GKI headers where task_struct->stack is at offset 0x38,
+	// but Samsung kernels have a different task_struct layout, so going through
+	// current->stack dereferences the wrong field and crashes.
+	asm volatile("" : "+r"(regs));
+#endif
+
 #if defined(__x86_64__)
     if (unlikely(in_compat_syscall()))
 #elif defined(__aarch64__) || defined(__riscv)
@@ -107,15 +115,12 @@ static void ksu_sys_enter_handler(void *data, struct pt_regs *regs, long id)
 
     if (ksu_has_syscall_hook(id)) {
 #if defined(__x86_64__)
-        // Stash the original syscall number in ax.
-        // We use ax because it currently just holds -ENOSYS and is safe to overwrite.
         regs->ax = id;
         regs->orig_ax = ksu_dispatcher_nr;
 #elif defined(__aarch64__)
         PT_REGS_ORIG_SYSCALL(regs) = id;
         regs->syscallno = ksu_dispatcher_nr;
 #elif defined(__riscv)
-        /* orig_a0 retains argument zero; a0 is the -ENOSYS return slot. */
         ksu_riscv_redirect_syscall(regs, id, ksu_dispatcher_nr);
 #endif
     }
