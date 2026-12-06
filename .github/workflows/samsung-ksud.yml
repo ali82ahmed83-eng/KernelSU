@@ -1,0 +1,97 @@
+name: Build Samsung ksud (with Samsung ko embedded)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kmi:
+        description: 'KMI version for Samsung ko'
+        required: true
+        default: 'android15-6.6'
+        type: choice
+        options:
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+      ddk_release:
+        description: 'DDK release version'
+        required: false
+        default: '20260828'
+        type: string
+
+jobs:
+  build-samsung-ko:
+    name: Build Samsung kernelsu.ko (${{ inputs.kmi }})
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      options: --privileged
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v7
+
+    - name: Build Samsung kernelsu.ko
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        cd kernel
+        echo "=== Building Samsung kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
+        CONFIG_KSU=m CC=clang make KSU_SAMSUNG=1
+        mkdir -p "$GITHUB_WORKSPACE/out"
+        cp kernelsu.ko "$GITHUB_WORKSPACE/out/${{ inputs.kmi }}_kernelsu.ko"
+        llvm-strip -d "$GITHUB_WORKSPACE/out/${{ inputs.kmi }}_kernelsu.ko"
+        ls -la "$GITHUB_WORKSPACE/out/"
+
+    - name: Upload Samsung ko
+      uses: actions/upload-artifact@v7
+      with:
+        name: samsung-ko
+        path: out/${{ inputs.kmi }}_kernelsu.ko
+
+  build-ksud:
+    name: Build ksud with Samsung ko
+    runs-on: ubuntu-latest
+    needs: build-samsung-ko
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Download Samsung ko
+      uses: actions/download-artifact@v8
+      with:
+        name: samsung-ko
+        path: samsung-ko
+
+    - name: Place Samsung ko in ksud assets
+      run: |
+        cp samsung-ko/${{ inputs.kmi }}_kernelsu.ko ./userspace/ksud/bin/aarch64/
+        echo "=== Embedded assets in bin/aarch64/ ==="
+        ls -la ./userspace/ksud/bin/aarch64/
+
+    - name: Setup Rust toolchain
+      run: |
+        rustup update stable
+        rustup target add aarch64-linux-android
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: userspace/ksud
+        cache-targets: false
+
+    - uses: nttld/setup-ndk@v1
+      id: setup-ndk
+      with:
+        ndk-version: r29
+
+    - name: Build ksud
+      env:
+        ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+      run: |
+        source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+        cargo build --target "$TRIPLE" --release --manifest-path ./userspace/ksud/Cargo.toml
+
+    - name: Upload Samsung ksud
+      uses: actions/upload-artifact@v7
+      with:
+        name: samsung-ksud-aarch64
+        path: target/aarch64-linux-android/release/ksud
